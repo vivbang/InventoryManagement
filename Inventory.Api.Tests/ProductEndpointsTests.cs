@@ -16,6 +16,9 @@ public class ProductEndpointsTests
     {
         _factory = factory;
         _client = factory.CreateClient();
+
+        _client.DefaultRequestHeaders.Add(
+        "X-Test-Role", "inventory-admin");
     }
 
     public async Task InitializeAsync()
@@ -110,21 +113,32 @@ public class ProductEndpointsTests
             price = 100,
             stockQuantity = 10
         };
-        var createResponse = await _client.PostAsJsonAsync("/api/v1/products", createRequest);
-        var product = await createResponse.Content.ReadFromJsonAsync<ProductResponse>();
+
+        var createResponse = await _client.PostAsJsonAsync(
+            "/api/v1/products", createRequest);
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        var product = await createResponse.Content
+            .ReadFromJsonAsync<ProductResponse>();
+
+        Assert.NotNull(product);
 
         var updateRequest = new
         {
             name = "Updated Product",
             price = 120,
             stockQuantity = 10,
-            version = product!.Version
+            version = product.Version
         };
-        // First update succeeeds
-        var firstUpdate = await _client.PutAsJsonAsync($"/api/v1/products/{product.Id}", updateRequest);
+
+        // First update succeeds.
+        var firstUpdate = await _client.PutAsJsonAsync(
+            $"/api/v1/products/{product.Id}", updateRequest);
+
         Assert.Equal(HttpStatusCode.OK, firstUpdate.StatusCode);
 
-        // Reuse the original, now stale version.
+        // Reuse the original version: this should be stale.
         var secondUpdate = await _client.PutAsJsonAsync(
             $"/api/v1/products/{product.Id}", updateRequest);
 

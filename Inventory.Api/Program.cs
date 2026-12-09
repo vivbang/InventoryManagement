@@ -8,6 +8,9 @@ using Microsoft.EntityFrameworkCore;
 using FluentValidation;
 using System.ComponentModel.DataAnnotations;
 
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Register OpenAPI services.
@@ -30,7 +33,50 @@ builder.Services.AddProblemDetails();
 //CreateProductRequestValidator acts as an assembly marker. 
 // FluentValidation scans the entire assembly containing that class, not just that validator.
 builder.Services.AddValidatorsFromAssemblyContaining<CreateProductRequestValidator>();
+
+//ASP.NET Core's JWT Bearer handler requires HTTPS metadata by default. Since we're using HTTP locally, add options.RequireHttpsMetadata = false; 
+// Note: The API downloads Keycloak's discovery document and public signing keys over HTTP. 
+// This setting permits that for local development. In production, use HTTPS and keep this setting enabled.
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.Authority = "http://localhost:8081/realms/inventory";
+        options.RequireHttpsMetadata = false;
+
+        // Preserve original JWT claim names
+        // ASP.NET Core can map incoming JWT claim names to standard .NET claim names. 
+        // By disabling that mapping, we ensure the original roles claim remains unchanged.
+        // We used this as roles based policy was not working
+        options.MapInboundClaims = false;
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidAudience = "inventory-api",
+            ValidateLifetime = true,            
+            ValidateIssuerSigningKey = true,
+            // This tells ASP.NET Core to use the roles claim when evaluating IsInRole() and role-based authorization.
+            // Why is this necessary?
+            // ASSP.NET Core has a default role claim type. Keycloak uses its own token structure. We're explicitly connecting the two.
+            RoleClaimType = "roles"
+        };        
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("CanViewProducts", policy => policy.RequireRole("inventory-user", "inventory-admin"));
+    options.AddPolicy("CanManageProducts", policy => policy.RequireRole("inventory-admin"));
+});
+
 var app = builder.Build();
+
+//The order matters:
+//- UseAuthentication() identifies the caller from the JWT.
+//- UseAuthorization() checks whether that caller is allowed to access the endpoint.
+app.UseAuthentication();
+app.UseAuthorization();
 
 // Handles unhandled exceptions globally
 app.UseExceptionHandler();
@@ -70,7 +116,7 @@ app.MapGet("api/v1/products", async(ProductService service, CancellationToken ca
     var products =  await service.GetProductsAsync(cancellationToken);
     var response = products.Select(x=> new ProductResponse(x.Id, x.Name, x.Price, x.TotalStock, x.ReservedStock, x.AvailableStock, x.Version));
     return Results.Ok(response);
-});
+}).RequireAuthorization("CanViewProducts");
 
 //{id:guid} constraint the parameter to a valid Guid
 app.MapGet("api/v1/products/{id:guid}", async(Guid id, ProductService service, CancellationToken cancellationToken) =>
@@ -83,7 +129,7 @@ app.MapGet("api/v1/products/{id:guid}", async(Guid id, ProductService service, C
     var response = new ProductResponse(product.Id, product.Name, product.Price, 
                                        product.TotalStock, product.ReservedStock, product.AvailableStock, product.Version);
     return Results.Ok(response);
-});
+}).RequireAuthorization("CanViewProducts");
 
 app.MapPost("api/v1/products", async(
     CreateProductRequest request,
@@ -111,7 +157,7 @@ app.MapPost("api/v1/products", async(
         product.Version);
 
     return Results.Created($"/api/v1/products/{product.Id}", response);
-});
+}).RequireAuthorization("CanManageProducts");
 
 app.MapPut("/api/v1/products/{id:guid}", async(
     Guid id, 
@@ -148,7 +194,7 @@ app.MapPut("/api/v1/products/{id:guid}", async(
 
         _ => Results.StatusCode(500)        
     };    
-});
+}).RequireAuthorization("CanManageProducts");
 
 app.MapGet("/health", () =>
 {
@@ -180,7 +226,7 @@ app.MapDelete("/api/v1/products/{id:guid}",
 
         _ => Results.StatusCode(500)
     };
-});
+}).RequireAuthorization("CanManageProducts");
 
 app.MapPost("/api/v1/products/{id:guid}/reservations", async(
     Guid id, 
@@ -209,7 +255,7 @@ app.MapPost("/api/v1/products/{id:guid}/reservations", async(
         _ => Results.StatusCode(500)
     };
 
-});
+}).RequireAuthorization("CanManageProducts");
 
 app.Run();
 

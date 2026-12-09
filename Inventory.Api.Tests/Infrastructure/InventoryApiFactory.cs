@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.TestHost;
 
 namespace Inventory.Api.Tests.Infrastructure;
 
@@ -16,7 +18,7 @@ public class InventoryApiFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        _connection.Open();
+        _connection.Open();        
         
         // Modify the app dependency-injection registration
         builder.ConfigureServices(services =>
@@ -33,6 +35,14 @@ public class InventoryApiFactory : WebApplicationFactory<Program>
             // Registers the context to use the test’s SQLite connection instead.
             services.AddDbContext<InventoryDbContext>(options =>
                 options.UseSqlite(_connection));
+
+            services.AddAuthentication(options =>
+            {
+                options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+            }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
+                TestAuthHandler.SchemeName,
+                _ => { });
         });
 
         builder.UseEnvironment("Testing");
