@@ -389,4 +389,26 @@ The project will follow these principles as it evolves:
 
 ---
 
+# Architecture
+
+InventoryManagement is evolving from a modular monolith into a
+microservices-based system.
+
+## Target services
+
+- Product Service
+- Inventory Service
+- Order Service
+
+## Architecture documentation
+
+- [Service Boundaries](docs/architecture/01-service-boundaries.md)
+- [Communication Strategy](docs/architecture/02-communication-strategy.md)
+- [Order Saga](docs/architecture/03-order-saga.md)
+
+## Implementation status
+
+The existing Inventory API is the starting point.
+The independent microservices architecture is being developed incrementally.
+
 **Document status:** Living architecture document. Update it as implementation decisions change and new milestones are completed.
